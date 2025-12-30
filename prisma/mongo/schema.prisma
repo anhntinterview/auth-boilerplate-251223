@@ -1,0 +1,185 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../generated/mongo"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("MONGO_DEV_URL")
+}
+
+model Log {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  message   String
+  createdAt DateTime @default(now())
+
+  @@map("logs")
+}
+
+model AuditLog {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  accountId   String?
+  action      String
+  resource    String
+  resourceId  String?
+  method      String?
+  path        String?
+  ipAddress   String?
+  userAgent   String?
+  statusCode  Int?
+  before      Json?
+  after       Json?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  @@map("audit_logs")
+  @@index([accountId])
+  @@index([action])
+  @@index([resource])
+  @@index([createdAt])
+}
+
+model SecurityEvent {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  accountId   String?
+  type        String
+  severity    String
+  description String
+  ipAddress   String?
+  userAgent   String?
+  metadata    Json?
+  resolved    Boolean  @default(false)
+  resolvedAt  DateTime?
+  createdAt   DateTime @default(now())
+
+  @@map("security_events")
+  @@index([accountId])
+  @@index([type])
+  @@index([severity])
+  @@index([createdAt])
+}
+
+model LoginHistory {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  accountId   String
+  success     Boolean
+  ipAddress   String?
+  userAgent   String?
+  deviceId    String?
+  deviceName  String?
+  location    Json?
+  failReason  String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  @@map("login_history")
+  @@index([accountId])
+  @@index([createdAt])
+  @@index([success])
+}
+
+model RateLimit {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  key         String   @unique
+  endpoint    String
+  identifier  String
+  count       Int      @default(1)
+  windowStart DateTime
+  expiresAt   DateTime
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  @@map("rate_limits")
+  @@index([expiresAt])
+}
+
+model Notification {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  accountId   String
+  type        String
+  title       String
+  message     String
+  data        Json?
+  read        Boolean  @default(false)
+  readAt      DateTime?
+  channel     String?
+  priority    String   @default("NORMAL")
+  expiresAt   DateTime?
+  createdAt   DateTime @default(now())
+
+  @@map("notifications")
+  @@index([accountId])
+  @@index([read])
+  @@index([createdAt])
+}
+
+model ApiKey {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  accountId   String
+  name        String
+  keyHash     String   @unique
+  prefix      String
+  scopes      String[]
+  lastUsedAt  DateTime?
+  usageCount  Int      @default(0)
+  rateLimit   Int?
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("api_keys")
+  @@index([accountId])
+  @@index([prefix])
+}
+
+model Webhook {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  accountId   String
+  url         String
+  events      String[]
+  secret      String
+  active      Boolean  @default(true)
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("webhooks")
+  @@index([accountId])
+  @@index([active])
+}
+
+model WebhookDelivery {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  webhookId   String
+  event       String
+  payload     Json
+  response    Json?
+  statusCode  Int?
+  success     Boolean  @default(false)
+  attempts    Int      @default(1)
+  nextRetry   DateTime?
+  deliveredAt DateTime?
+  createdAt   DateTime @default(now())
+
+  @@map("webhook_deliveries")
+  @@index([webhookId])
+  @@index([success])
+  @@index([createdAt])
+}
+
+model ProductMetadata {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  productId  String   @unique
+  category   String?
+  tags       String[]
+  attributes Json?
+  images     String[]
+  stockInfo  Json?
+  extra      Json?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@map("product_metadata")
+  @@index([category])
+}

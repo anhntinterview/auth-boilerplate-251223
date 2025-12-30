@@ -1,0 +1,362 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../generated/postgres"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("PG_DEV_URL")
+}
+
+// ========== AUTH MODELS ==========
+model Account {
+  id                String    @id @default(uuid())
+  email             String    @unique
+  passwordHash      String?
+  emailVerified     Boolean   @default(false)
+  emailVerifiedAt   DateTime?
+  phone             String?   @unique
+  phoneVerified     Boolean   @default(false)
+  phoneVerifiedAt   DateTime?
+  status            AccountStatus @default(ACTIVE)
+  lastLoginAt       DateTime?
+  lastLoginIp       String?
+  failedLoginCount  Int       @default(0)
+  lockedUntil       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  
+  sessions          Session[]
+  refreshTokens     RefreshToken[]
+  verificationCodes VerificationCode[]
+  passwordResets    PasswordReset[]
+  twoFactorAuths    TwoFactorAuth[]
+  oauthProviders    OAuthProvider[]
+  permissions       AccountPermission[]
+  roleAssignments   AccountRole[]
+  
+  administratorId   String?   @unique
+  administrator     Administrator? @relation(fields: [administratorId], references: [id])
+  userId            String?   @unique
+  user              User?     @relation(fields: [userId], references: [id])
+  
+  @@index([email])
+  @@index([phone])
+  @@index([status])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(uuid())
+  accountId    String
+  token        String   @unique
+  deviceId     String?
+  deviceName   String?
+  deviceType   String?
+  ipAddress    String?
+  userAgent    String?
+  lastActiveAt DateTime @default(now())
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+  
+  account      Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  
+  @@index([accountId])
+  @@index([token])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model RefreshToken {
+  id          String   @id @default(uuid())
+  accountId   String
+  token       String   @unique
+  deviceId    String?
+  ipAddress   String?
+  userAgent   String?
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  replacedBy  String?
+  createdAt   DateTime @default(now())
+  
+  account     Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  
+  @@index([accountId])
+  @@index([token])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+model VerificationCode {
+  id          String           @id @default(uuid())
+  accountId   String
+  code        String
+  type        VerificationType
+  expiresAt   DateTime
+  verifiedAt  DateTime?
+  attempts    Int              @default(0)
+  maxAttempts Int              @default(3)
+  metadata    Json?
+  createdAt   DateTime         @default(now())
+  
+  account     Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  
+  @@index([accountId, type])
+  @@index([expiresAt])
+  @@map("verification_codes")
+}
+
+model PasswordReset {
+  id          String   @id @default(uuid())
+  accountId   String
+  token       String   @unique
+  expiresAt   DateTime
+  usedAt      DateTime?
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+  
+  account     Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  
+  @@index([accountId])
+  @@index([token])
+  @@map("password_resets")
+}
+
+model TwoFactorAuth {
+  id          String   @id @default(uuid())
+  accountId   String
+  method      TwoFactorMethod
+  secret      String?
+  backupCodes String[]
+  enabled     Boolean  @default(false)
+  verifiedAt  DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  account     Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  
+  @@unique([accountId, method])
+  @@map("two_factor_auths")
+}
+
+model OAuthProvider {
+  id            String   @id @default(uuid())
+  accountId     String
+  provider      OAuthProviderType
+  providerId    String
+  accessToken   String?
+  refreshToken  String?
+  expiresAt     DateTime?
+  profile       Json?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  account       Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  
+  @@unique([provider, providerId])
+  @@index([accountId])
+  @@map("oauth_providers")
+}
+
+model Role {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  displayName String
+  description String?
+  level       Int      @default(0)
+  system      Boolean  @default(false)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  permissions RolePermission[]
+  accounts    AccountRole[]
+  
+  @@index([name])
+  @@index([level])
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid())
+  resource    String
+  action      String
+  description String?
+  system      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  
+  roles       RolePermission[]
+  accounts    AccountPermission[]
+  
+  @@unique([resource, action])
+  @@index([resource])
+  @@map("permissions")
+}
+
+model RolePermission {
+  id           String     @id @default(uuid())
+  roleId       String
+  permissionId String
+  createdAt    DateTime   @default(now())
+  
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  
+  @@unique([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model AccountRole {
+  id          String   @id @default(uuid())
+  accountId   String
+  roleId      String
+  grantedBy   String?
+  grantedAt   DateTime @default(now())
+  expiresAt   DateTime?
+  
+  account     Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  role        Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  
+  @@unique([accountId, roleId])
+  @@index([accountId])
+  @@map("account_roles")
+}
+
+model AccountPermission {
+  id           String     @id @default(uuid())
+  accountId    String
+  permissionId String
+  grantedBy    String?
+  grantedAt    DateTime   @default(now())
+  expiresAt    DateTime?
+  
+  account      Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  
+  @@unique([accountId, permissionId])
+  @@index([accountId])
+  @@map("account_permissions")
+}
+
+model Administrator {
+  id          String    @id @default(uuid())
+  email       String    @unique
+  displayName String
+  role        AdminRole
+  active      Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  
+  account     Account?
+  products    Product[]
+  
+  @@map("administrators")
+}
+
+model User {
+  id        String        @id @default(uuid())
+  firstName String
+  lastName  String?
+  email     String?
+  phone     String?
+  type      UserType
+  accountId String?       @unique
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  
+  account   Account?      
+  reports   Report[]
+  purchases UserProduct[]
+  
+  @@map("users")
+}
+
+model Product {
+  id          String         @id @default(uuid())
+  name        String
+  description String?
+  price       Decimal?
+  salePrice   Decimal?
+  sku         String?
+  expiredAt   DateTime?
+  importedAt  DateTime?
+  createdById String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  metadataId  String?
+  
+  createdBy   Administrator? @relation(fields: [createdById], references: [id])
+  purchases   UserProduct[]
+  
+  @@map("products")
+}
+
+model UserProduct {
+  id              String   @id @default(uuid())
+  userId          String
+  productId       String
+  quantity        Int      @default(1)
+  priceAtPurchase Decimal?
+  purchasedAt     DateTime @default(now())
+  
+  product         Product  @relation(fields: [productId], references: [id])
+  user            User     @relation(fields: [userId], references: [id])
+  
+  @@map("user_products")
+}
+
+model Report {
+  id          String     @id @default(uuid())
+  type        ReportType
+  payload     Json
+  createdById String?
+  createdAt   DateTime   @default(now())
+  
+  createdBy   User?      @relation(fields: [createdById], references: [id])
+  
+  @@map("reports")
+}
+
+enum AccountStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  LOCKED
+  PENDING_VERIFICATION
+}
+
+enum VerificationType {
+  EMAIL
+  PHONE
+  TWO_FACTOR
+  PASSWORD_RESET
+}
+
+enum TwoFactorMethod {
+  TOTP
+  SMS
+  EMAIL
+}
+
+enum OAuthProviderType {
+  GOOGLE
+  FACEBOOK
+  GITHUB
+  APPLE
+  MICROSOFT
+}
+
+enum AdminRole {
+  OWNER
+  MODERATOR
+}
+
+enum UserType {
+  LEAD
+  CUSTOMER
+}
+
+enum ReportType {
+  FINANCE
+  ESTIMATION
+}
