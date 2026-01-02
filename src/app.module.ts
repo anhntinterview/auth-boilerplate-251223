@@ -5,10 +5,20 @@ import { AppService } from './app.service';
 import { DatabaseModule } from './database/database.module';
 import { createClient, RedisClientType } from 'redis';
 import { AuthModule } from './modules/auth/auth.module';
+import { BullModule } from '@nestjs/bullmq';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
+    BullModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        connection: {
+          host: config.get<string>('BULLMQ_REDIS_HOST', 'localhost'),
+          port: config.get<number>('BULLMQ_REDIS_PORT', 6381),
+        },
+      }),
+    }),
     DatabaseModule,
     AuthModule,
   ],
@@ -16,13 +26,13 @@ import { AuthModule } from './modules/auth/auth.module';
   providers: [
     AppService,
     {
-      provide: 'REDIS_CLIENT',
+      provide: 'CACHE_REDIS_CLIENT',
       inject: [ConfigService],
       useFactory: async (config: ConfigService): Promise<RedisClientType> => {
         const client: RedisClientType = createClient({
           socket: {
-            host: config.get<string>('REDIS_HOST') || 'localhost',
-            port: config.get<number>('REDIS_PORT') || 6380,
+            host: config.get<string>('CACHE_REDIS_HOST') || 'localhost',
+            port: config.get<number>('CACHE_REDIS_PORT') || 6380,
           },
         });
 
@@ -44,6 +54,6 @@ import { AuthModule } from './modules/auth/auth.module';
       },
     },
   ],
-  exports: ['REDIS_CLIENT'],
+  exports: ['CACHE_REDIS_CLIENT'],
 })
 export class AppModule {}

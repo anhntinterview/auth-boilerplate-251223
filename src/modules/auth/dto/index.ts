@@ -5,9 +5,27 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Length,
   MinLength,
 } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+
+export class VerifyEmailDto {
+  @IsEmail()
+  email: string;
+
+  @IsString()
+  @Length(6, 6)
+  code: string;
+}
+
+export class ApiErrorDto {
+  @ApiProperty({ example: 'User already exists' })
+  message: string;
+
+  @ApiProperty({ example: 'USER_EXISTS' })
+  code: string;
+}
 
 // === Authentication DTO ===
 
@@ -33,29 +51,50 @@ export class LoginDto {
 }
 
 export class RegisterDto {
-  @ApiProperty({ example: 'user@example.com' })
+  @ApiProperty({
+    type: String,
+    example: 'user@example.com',
+  })
   @IsEmail()
   email: string;
 
-  @ApiProperty({ example: 'Password123!' })
+  @ApiProperty({
+    type: String,
+    example: 'Password123!',
+    minLength: 8,
+  })
   @IsString()
   @MinLength(8)
   password: string;
 
-  @ApiProperty({ example: 'John' })
+  @ApiProperty({
+    type: String,
+    example: 'John',
+  })
   @IsString()
   firstName: string;
 
-  @ApiProperty({ example: 'Doe', required: false })
+  @ApiPropertyOptional({
+    type: String,
+    example: 'Doe',
+  })
   @IsOptional()
   @IsString()
   lastName?: string;
 
-  @ApiProperty({ enum: ['+84999999999'] })
+  @ApiPropertyOptional({
+    type: String,
+    example: '+84999999999',
+    description: 'Phone number in E.164 format',
+  })
+  @IsOptional()
   @IsString()
-  phone: string;
+  phone?: string;
 
-  @ApiProperty({ enum: ['CUSTOMER', 'LEAD'], example: 'CUSTOMER' })
+  @ApiProperty({
+    enum: ['CUSTOMER', 'LEAD'],
+    example: 'CUSTOMER',
+  })
   @IsEnum(['CUSTOMER', 'LEAD'])
   userType: 'CUSTOMER' | 'LEAD';
 }

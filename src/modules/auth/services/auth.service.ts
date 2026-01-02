@@ -4,13 +4,16 @@ import {
   ConflictException,
   Injectable,
   UnauthorizedException,
+  Logger,
 } from '@nestjs/common';
 import { PasswordService } from './password.service';
 import { AccountWithPermissions, TokenService } from './token.service';
 import { SessionService } from './session.service';
 import { ConfigService } from '@nestjs/config';
-import { LoginDto, RefreshTokenDto, RegisterDto } from '../dto';
-import { AccountStatus } from '@prisma/postgres';
+import { LoginDto, RefreshTokenDto, RegisterDto, VerifyEmailDto } from '../dto';
+import { AccountStatus, VerificationType } from '@prisma/postgres';
+import { Queue } from 'bullmq';
+import { InjectQueue } from '@nestjs/bullmq';
 
 interface GoogleProfile {
   id: string;
@@ -26,6 +29,7 @@ interface GoogleProfile {
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
   constructor(
     private readonly postgres: PostgresService,
     private readonly mongo: MongoService,
@@ -33,18 +37,70 @@ export class AuthService {
     private readonly tokenService: TokenService,
     private readonly sessionService: SessionService,
     private readonly configService: ConfigService,
+    @InjectQueue('email-verification') private emailQueue: Queue,
   ) {}
 
   async register(dto: RegisterDto) {
+    console.log(`AUTH SERVICE REGISTER is running!!!`);
     // Check if email exists
     const existingAccount = await this.postgres.account.findUnique({
       where: { email: dto.email },
+      include: {
+        verificationCodes: {
+          where: {
+            type: VerificationType.EMAIL,
+            verifiedAt: null,
+            expiresAt: { gt: new Date() },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
+      },
     });
 
-    if (existingAccount) {
-      throw new ConflictException('Email already resgistered');
+    // === CASE 1: Account is existed & was verified ===
+    if (existingAccount?.emailVerified) {
+      throw new ConflictException('Email already registered and verified');
     }
 
+    // === CASE 2: Account is existed but NOT verify yet → resend code ===
+    if (existingAccount && !existingAccount.emailVerified) {
+      const verificationCode = Math.floor(
+        100000 + Math.random() * 900000,
+      ).toString();
+
+      await this.postgres.verificationCode.create({
+        data: {
+          accountId: existingAccount.id,
+          code: verificationCode,
+          type: VerificationType.EMAIL,
+          expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+          metadata: { email: dto.email },
+        },
+      });
+
+      await this.emailQueue.add(
+        'send-verification',
+        {
+          email: dto.email,
+          code: verificationCode,
+        },
+        {
+          attempts: 5,
+          backoff: { type: 'exponential', delay: 3000 },
+          removeOnComplete: true,
+        },
+      );
+
+      return {
+        message: 'Verification email resent. Please check your inbox.',
+        accountId: existingAccount.id,
+      };
+    }
+
+    // ===================================================
+    // CASE 3: Account is not existed yet → create new
+    // ===================================================
     // Hash password
     const passwordHash = await this.passwordService.hash(dto.password);
 
@@ -89,6 +145,48 @@ export class AuthService {
       return newAccount;
     });
 
+    this.logger.log(`User registered: ${JSON.stringify(account)}`);
+
+    // === Create verificaton code ===
+    const verificationCode = Math.floor(
+      100000 + Math.random() * 900000,
+    ).toString();
+
+    await this.postgres.verificationCode.create({
+      data: {
+        accountId: account.id,
+        code: verificationCode,
+        type: VerificationType.EMAIL,
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000), // 10 minutes
+        metadata: {
+          email: dto.email,
+          ipAddress: null,
+        },
+      },
+    });
+
+    // === Push job to Refis queue ===
+    const job = await this.emailQueue.add(
+      `send-verification`,
+      {
+        email: dto.email,
+        code: verificationCode,
+      },
+      {
+        attempts: 5,
+        backoff: {
+          type: 'exponential',
+          delay: 3000,
+        },
+        removeOnComplete: true,
+        removeOnFail: false,
+      },
+    );
+
+    this.logger.log(
+      `Email verification job queued | jobId=${job.id} | email=${dto.email}`,
+    );
+
     // log audit
     await this.mongo.auditLog.create({
       data: {
@@ -100,12 +198,79 @@ export class AuthService {
       },
     });
 
-    // TODO: send verification email
-
     return {
       message: 'Registration successfully. Please verify your email.',
       accountId: account.id,
     };
+  }
+
+  async verifyEmail(dto: VerifyEmailDto) {
+    const account = await this.postgres.account.findUnique({
+      where: { email: dto.email },
+    });
+
+    if (!account) {
+      throw new UnauthorizedException('Invalid verification request');
+    }
+
+    if (account.emailVerified) {
+      return { message: 'Email already verified' };
+    }
+
+    const verification = await this.postgres.verificationCode.findFirst({
+      where: {
+        accountId: account.id,
+        type: VerificationType.EMAIL,
+        code: dto.code,
+        verifiedAt: null,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (!verification) {
+      throw new UnauthorizedException('Invalid verification code');
+    }
+
+    if (verification.expiresAt < new Date()) {
+      throw new UnauthorizedException('Verification code expired');
+    }
+
+    if (verification.attempts >= verification.maxAttempts) {
+      throw new UnauthorizedException('Verification attempts exceeded');
+    }
+
+    // === TRANSACTION ===
+    await this.postgres.$transaction([
+      this.postgres.verificationCode.update({
+        where: { id: verification.id },
+        data: {
+          verifiedAt: new Date(),
+          attempts: { increment: 1 },
+        },
+      }),
+
+      this.postgres.account.update({
+        where: { id: account.id },
+        data: {
+          emailVerified: true,
+          emailVerifiedAt: new Date(),
+          status: AccountStatus.ACTIVE,
+        },
+      }),
+    ]);
+
+    // audit log
+    await this.mongo.auditLog.create({
+      data: {
+        accountId: account.id,
+        action: 'EMAIL_VERIFIED',
+        resource: 'account',
+        resourceId: account.id,
+        metadata: { email: dto.email },
+      },
+    });
+
+    return { message: 'Email verified successfully' };
   }
 
   async login(dto: LoginDto, ipAddress?: string, userAgent?: string) {

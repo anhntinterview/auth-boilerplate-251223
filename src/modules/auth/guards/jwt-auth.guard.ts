@@ -22,7 +22,7 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     ]);
 
     if (isPublic) {
-      return true; // Bypass JWT check cho @Public() routes
+      return true; // Bypass JWT check for @Public() routes
     }
 
     return super.canActivate(context);

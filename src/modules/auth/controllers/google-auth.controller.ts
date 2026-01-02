@@ -76,6 +76,6 @@ export class GoogleAuthController {
       path: '/auth/refresh',
     });
 
-    return res.redirect(`${this.configService.get('FRONTEND_URL')}/dashboard`);
+    return res.redirect(`${this.configService.get('FRONTEND_URL')}/register`);
   }
 }

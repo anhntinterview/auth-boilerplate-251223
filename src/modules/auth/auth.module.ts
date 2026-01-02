@@ -21,9 +21,11 @@ import { OAuthService } from './services/oauth.service';
 import { RbacService } from './services/rbac.service';
 import { GoogleAuthController } from './controllers/google-auth.controller';
 import { GoogleAuthGuard } from './guards/google-auth.guard';
+import { EmailQueueModule } from '../email-queue/email-queue.module';
 
 @Module({
   imports: [
+    EmailQueueModule,
     DatabaseModule,
     PassportModule.register({ defaultStrategy: 'jwt' }),
     JwtModule.registerAsync({

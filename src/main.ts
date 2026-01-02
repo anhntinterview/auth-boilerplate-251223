@@ -12,6 +12,8 @@ import cookieParser from 'cookie-parser';
 import { JwtAuthGuard } from './modules/auth/guards/jwt-auth.guard';
 import { RolesGuard } from './modules/auth/guards/roles.guard';
 import { PermissionGuard } from './modules/auth/guards/permissions.guard';
+import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
+import type { Response } from 'express';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -33,7 +35,7 @@ async function bootstrap() {
 
   app.enableCors({
     origin: process.env.FRONTEND_URL || 'http://localhost:3000',
-    credentials: true, // QUAN TRỌNG cho cookies
+    credentials: true, // IMPORTANT for cookies
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
   });
@@ -62,6 +64,35 @@ async function bootstrap() {
     app.get(RolesGuard),
     app.get(PermissionGuard),
   );
+
+  const config = new DocumentBuilder()
+    .setTitle('Auth & RBAC API')
+    .setDescription('Enterprise Authentication Service')
+    .setVersion('1.0.0')
+    .addBearerAuth(
+      {
+        type: 'http',
+        scheme: 'bearer',
+        bearerFormat: 'JWT',
+        in: 'header',
+        name: 'Authorization',
+      },
+      'access-token',
+    )
+    .build();
+
+  const document = SwaggerModule.createDocument(app, config);
+
+  SwaggerModule.setup('api/swagger', app, document, {
+    swaggerOptions: {
+      persistAuthorization: true,
+    },
+  });
+
+  // OpenAPI JSON (IMPORTANT)
+  app.getHttpAdapter().get('/api-json', (req, res: Response) => {
+    res.json(document);
+  });
 
   await app.listen(port);
 

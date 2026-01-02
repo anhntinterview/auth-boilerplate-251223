@@ -15,6 +15,8 @@ import {
   ApiTags,
   ApiResponse,
   ApiBearerAuth,
+  ApiBadRequestResponse,
+  ApiConflictResponse,
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { RolesGuard } from '../guards/roles.guard';
@@ -24,12 +26,14 @@ import { SessionService } from '../services/session.service';
 import { PasswordService } from '../services/password.service';
 import { Public } from '../decorators/public.decorator';
 import {
+  ApiErrorDto,
   ChangePasswordDto,
   ForgotPasswordDto,
   PermissionCheckDto,
   RefreshTokenDto,
   RegisterDto,
   ResetPasswordDto,
+  VerifyEmailDto,
 } from '../dto';
 import { CurrentUser } from '../decorators/current-user.decorator';
 import type { AuthUser } from '../types/user';
@@ -51,11 +55,23 @@ export class AuthController {
   @Public()
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
+  @ApiBadRequestResponse({ type: ApiErrorDto })
+  @ApiConflictResponse({ type: ApiErrorDto })
   @ApiOperation({ summary: 'Register new account' })
   @ApiResponse({ status: 201, description: 'Account created successfully' })
   @ApiResponse({ status: 409, description: 'Email already exist' })
   async register(@Body() dto: RegisterDto) {
+    console.log(`AUTH SERVICE REGISTER is running!!!`);
+    console.log(`dto: `, dto);
     return this.authService.register(dto);
+  }
+
+  @Public()
+  @Post('verify-email')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Verify email with code' })
+  async verifyEmail(@Body() dto: VerifyEmailDto) {
+    return this.authService.verifyEmail(dto);
   }
 
   @Public()
